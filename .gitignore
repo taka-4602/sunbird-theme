@@ -102,3 +102,5 @@
 !web/plugins/platform-indicators/*.png
 !site/
 !site/**
+!webui/
+!webui/**

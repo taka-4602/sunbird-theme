@@ -1,0 +1,44 @@
+<section class="box result" id="result" hidden>
+   <!-- biome-ignore lint/a11y/useValidAnchor: patch.ts sets href to the APK's object URL -->
+   <a class="button dl" id="dl" download>Download patched APK</a>
+   <ol class="steps-list">
+      <li id="note-side">Installs as <b>Discord Phoenix</b> alongside your regular Discord.</li>
+      <li id="note-replace" hidden>
+         Uninstall Play Store Discord first. Android won't overwrite an app signed with a different
+         key.
+      </li>
+      <li>Open the downloaded APK and allow your browser to install apps if prompted.</li>
+      <li>
+         To update later, patch a new build and install it over this one to stay signed in (Android
+         9+).
+      </li>
+   </ol>
+</section>
+
+<style>
+.result {
+   margin-top: 14px;
+   padding: 16px;
+   border-color: var(--border-strong);
+}
+
+.dl {
+   width: 100%;
+}
+
+.steps-list {
+   margin: 14px 0 0;
+   padding-left: 18px;
+   font-size: 13.5px;
+   color: var(--muted);
+
+   & li {
+      padding: 2px 0;
+   }
+
+   & b {
+      color: var(--text);
+      font-weight: 600;
+   }
+}
+</style>

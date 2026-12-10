@@ -1,0 +1,6 @@
+node_modules/
+dist/
+src/pkg/
+public/plugins/
+public/version.json
+.astro/

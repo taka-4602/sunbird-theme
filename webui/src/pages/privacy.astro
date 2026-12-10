@@ -1,0 +1,66 @@
+---
+import Topbar from '../components/Topbar.astro';
+import Base from '../layouts/Base.astro';
+---
+
+<Base title="Privacy, Sunbird Theme" description="What this site fetches and stores.">
+   <Topbar />
+
+   <article class="doc">
+      <h1>Privacy</h1>
+
+      <p>
+         Sunbird Theme has no accounts, no cookies, and no analytics. The site never asks for your
+         Discord login or token.
+      </p>
+
+      <h2>Patching</h2>
+      <p>
+         Patching runs in your browser. Files you select and the patched files it builds stay on
+         your device, and nothing is uploaded.
+      </p>
+
+      <h2>What the site fetches</h2>
+      <ul>
+         <li>The loader and plugins come from this GitHub Pages site itself.</li>
+         <li>
+            Android builds come from tracker.vendetta.rocks through a CORS proxy on Cloudflare
+            Workers.
+         </li>
+      </ul>
+
+      <h2>Installed builds</h2>
+      <p>
+         Installed builds may check this site for loader and plugin updates. No telemetry leaves
+         your device.
+      </p>
+   </article>
+</Base>
+
+<style>
+.doc {
+   max-width: 60ch;
+   padding: 40px 0;
+
+   & h1 {
+      margin-bottom: 16px;
+   }
+
+   & h2 {
+      margin-top: 28px;
+      font-size: 17px;
+   }
+
+   & p,
+   & li {
+      margin-top: 10px;
+      font-size: 14px;
+      line-height: 1.6;
+      color: var(--muted);
+   }
+
+   & ul {
+      padding-left: 20px;
+   }
+}
+</style>

@@ -1,0 +1,211 @@
+---
+import Manual from '../components/Manual.astro';
+import Plugins from '../components/Plugins.astro';
+import Progress from '../components/Progress.astro';
+import Result from '../components/Result.astro';
+import Setup from '../components/Setup.astro';
+import Topbar from '../components/Topbar.astro';
+import Base from '../layouts/Base.astro';
+---
+
+<Base
+   title="Sunbird Theme, Sunbird with Vendetta-style themes for Discord's Android client"
+   description="A fork of Sunbird with theme support. Patch Discord's Android Phoenix client in your browser."
+>
+   <Topbar />
+
+   <header class="head">
+      <h1>Sunbird Theme</h1>
+      <p class="lede">
+         A fork of <a href="https://github.com/sunbird-tools/sunbird">Sunbird</a> for Android with
+         Vendetta-style theme support — unlock Discord's native client, bundle plugins, and paint
+         it with <code>theme.json</code>.
+      </p>
+      <p class="warn alpha-warn" role="note">
+         <b>Alpha builds.</b>{' '}These are unreleased Discord alpha builds and will contain bugs,
+         crashes, and missing features. Don't blame Discord or report bugs from these builds to
+         them.
+      </p>
+   </header>
+
+   <Setup />
+   <Plugins />
+
+   <div class="actions">
+      <div class="actions-inner">
+         <p class="summary" id="summary"></p>
+         <button type="button" id="go">Patch Discord</button>
+      </div>
+      <p class="err" id="err" hidden></p>
+   </div>
+
+   <Progress />
+   <Manual />
+   <Result />
+
+   <footer class="foot">
+      <span
+         >Not affiliated with Discord. Fork of
+         <a href="https://github.com/sunbird-tools/sunbird">sunbird-tools/sunbird</a>.</span
+      >
+      <span class="links">
+         <a href={`${import.meta.env.BASE_URL.replace(/\/?$/, '/')}privacy`}>Privacy</a>
+         <a href="https://github.com/taka-4602/sunbird-theme">taka-4602/sunbird-theme</a>
+      </span>
+   </footer>
+</Base>
+
+<style>
+.head {
+   padding: 56px 0 0;
+}
+
+.lede {
+   max-width: 52ch;
+   margin-top: 20px;
+   font-size: 15.5px;
+   color: var(--muted);
+
+   & a {
+      color: var(--text);
+   }
+
+   & code {
+      font: var(--mono);
+      font-size: 13px;
+      padding: 1px 5px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: calc(var(--radius) - 2px);
+   }
+}
+
+.alpha-warn {
+   margin-top: 20px;
+}
+
+.actions {
+   position: sticky;
+   bottom: 0;
+   z-index: 1;
+   margin: 40px -12px 0;
+   padding: 12px;
+   background: linear-gradient(to bottom, transparent, var(--bg) 40%);
+}
+
+.actions-inner {
+   display: flex;
+   align-items: center;
+   gap: 14px;
+   padding: 8px 8px 8px 16px;
+   background: var(--surface);
+   border: 1px solid var(--border-strong);
+   border-radius: var(--radius);
+}
+
+.summary {
+   flex: 1;
+   min-width: 0;
+   font: 12.5px / 1.4 var(--mono-family);
+   color: var(--muted);
+   overflow: hidden;
+   text-overflow: ellipsis;
+   white-space: nowrap;
+
+   & :global(b) {
+      font-weight: 600;
+      color: var(--text);
+   }
+
+   & :global(.dot-sep) {
+      margin-inline: 6px;
+      color: var(--border-strong);
+   }
+}
+
+#go {
+   flex-shrink: 0;
+   padding-inline: 22px;
+}
+
+@media (max-width: 560px) {
+   .summary {
+      font-size: 11.5px;
+      white-space: normal;
+   }
+}
+
+.foot {
+   display: flex;
+   flex-wrap: wrap;
+   justify-content: space-between;
+   gap: 6px 16px;
+   margin-top: 40px;
+   padding: 16px 0 40px;
+   border-top: 1px solid var(--border);
+   font-size: 13px;
+   color: var(--muted);
+
+   & .links {
+      display: flex;
+      gap: 16px;
+   }
+
+   & a {
+      color: var(--muted);
+
+      &:hover {
+         color: var(--text);
+      }
+   }
+}
+</style>
+
+<script src="../scripts/patch.ts"></script>
+<script>
+import { PACKAGE } from '../lib/discord';
+import { byId } from '../lib/dom';
+
+const summary = byId('summary', HTMLParagraphElement);
+const version = byId('ver', HTMLSelectElement);
+const mode = byId('mode', HTMLSelectElement);
+const pkg = byId('pkg', HTMLInputElement);
+const runtime = byId('runtime', HTMLInputElement);
+
+const part = (text: string, strong = false) => {
+   const el = document.createElement(strong ? 'b' : 'span');
+   el.textContent = text;
+   return el;
+};
+
+const sep = () => {
+   const el = document.createElement('span');
+   el.className = 'dot-sep';
+   el.textContent = '·';
+   return el;
+};
+
+const update = () => {
+   const bundled = document.querySelectorAll('#jsp-bundled input:checked').length;
+   const customFiles = byId('jsp-files', HTMLInputElement);
+   const customCode = byId('jsp-code', HTMLTextAreaElement);
+   const custom = (customFiles.files?.length ?? 0) + (customCode.value.trim() ? 1 : 0);
+   const total = bundled + custom;
+   const pluginLabel = `${total} plugin${total === 1 ? '' : 's'}`;
+   const extras = runtime.checked ? pluginLabel : 'unlock only';
+   const target = mode.value === 'replace' ? PACKAGE : pkg.value.trim() || 'com.discord.phoenix';
+
+   summary.replaceChildren(
+      part(`Build ${version.value}`, true),
+      sep(),
+      part(extras, true),
+      sep(),
+      part(target),
+   );
+};
+
+document.addEventListener('change', update);
+document.addEventListener('click', update);
+document.addEventListener('input', update);
+update();
+</script>
