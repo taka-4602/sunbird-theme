@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sunbird Theme Patcher</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 2rem 1rem;
+    font-family: system-ui, sans-serif;
+    background: #121214; color: #d5dddf;
+    display: flex; justify-content: center;
+  }
+  main { width: 100%; max-width: 560px; }
+  h1 { font-size: 1.4rem; margin: 0 0 .5rem; }
+  .sub { color: #b2c5b2; font-size: .85rem; margin: 0 0 1.5rem; }
+  .card {
+    background: #1b2727; border: 1px solid #3c5148;
+    border-radius: 10px; padding: 1rem; margin-bottom: 1rem;
+  }
+  label { display: block; font-size: .85rem; margin-bottom: .4rem; }
+  input[type=file] {
+    width: 100%; padding: .6rem; background: #121214;
+    border: 1px dashed #3c5148; border-radius: 6px; color: #d5dddf;
+  }
+  input[type=text] {
+    width: 100%; padding: .55rem .7rem; background: #121214;
+    border: 1px solid #3c5148; border-radius: 6px; color: #d5dddf;
+    font-family: ui-monospace, monospace; font-size: .85rem;
+  }
+  .hint { font-size: .75rem; color: #6b8e4e; margin-top: .4rem; }
+  .plugins label { display: flex; gap: .5rem; align-items: center; padding: .25rem 0; }
+  button {
+    width: 100%; padding: .8rem; font-size: 1rem; font-weight: 600;
+    background: #6b8e4e; color: #121214; border: 0; border-radius: 8px;
+    cursor: pointer;
+  }
+  button:disabled { opacity: .45; cursor: default; }
+  #log {
+    white-space: pre-wrap; font-family: ui-monospace, monospace;
+    font-size: .72rem; color: #b2c5b2; max-height: 220px;
+    overflow-y: auto; margin: 0;
+  }
+  #result a {
+    display: block; text-align: center; padding: .9rem;
+    background: #3c5148; border-radius: 8px; color: #d5dddf;
+    font-weight: 700; text-decoration: none;
+  }
+  #err { color: #ff6b6b; font-size: .85rem; }
+  .muted { font-size: .78rem; color: #97a6b9; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Sunbird Theme Patcher</h1>
+  <p class="sub">テーマ対応 Sunbird ローダー入りの Discord APK をブラウザ上で作ります。</p>
+
+  <div class="card">
+    <label for="files">APK ファイル（split 全部 or マージ済み単体）</label>
+    <input id="files" type="file" multiple accept=".apk,application/vnd.android.package-archive">
+    <p class="hint">
+      split の場合は base.apk・config.arm64_v8a.apk・config.&lt;dpi&gt;.apk・config.&lt;言語&gt;.apk を全部選んでください。
+      端末から取り出すなら <code>adb shell pm path com.discord</code> → <code>adb pull</code>。
+    </p>
+  </div>
+
+  <div class="card">
+    <label for="pkg">パッケージ名</label>
+    <input id="pkg" type="text" value="com.discord.phoenix" spellcheck="false">
+    <p class="hint">com.discord.phoenix なら純正 Discord と共存できます。com.discord にすると純正を置き換えます。</p>
+  </div>
+
+  <div class="card plugins">
+    <label>同梱プラグイン（任意）</label>
+    <label><input type="checkbox" value="material-you"> material-you <span class="muted">— Material You カラーをテーマに反映</span></label>
+    <label><input type="checkbox" value="show-me-your-name"> show-me-your-name <span class="muted">— 表示名を本名で置き換え</span></label>
+  </div>
+
+  <button id="go">Patch</button>
+  <p id="err" hidden></p>
+
+  <div class="card" id="logcard" hidden><pre id="log"></pre></div>
+  <div class="card" id="result" hidden><a id="dl">ダウンロード</a></div>
+</main>
+
+<script type="module">
+const files = document.getElementById('files');
+const pkg = document.getElementById('pkg');
+const go = document.getElementById('go');
+const err = document.getElementById('err');
+const logcard = document.getElementById('logcard');
+const logEl = document.getElementById('log');
+const result = document.getElementById('result');
+const dl = document.getElementById('dl');
+let url = null;
+
+go.onclick = () => {
+  if (!files.files.length) {
+    err.textContent = 'APK ファイルを選んでください。';
+    err.hidden = false;
+    return;
+  }
+  err.hidden = true;
+  result.hidden = true;
+  logcard.hidden = false;
+  logEl.textContent = '';
+  go.disabled = true;
+  go.textContent = 'Patching…';
+
+  const plugins = [...document.querySelectorAll('.plugins input:checked')].map((c) => c.value);
+  const worker = new Worker('./worker.js', { type: 'module' });
+  worker.onmessage = ({ data: reply }) => {
+    if (reply.kind === 'log') {
+      logEl.textContent += reply.line + '\n';
+      logEl.scrollTop = logEl.scrollHeight;
+      return;
+    }
+    worker.terminate();
+    go.disabled = false;
+    go.textContent = 'Patch';
+    if (reply.kind === 'apk') {
+      if (url) URL.revokeObjectURL(url);
+      url = URL.createObjectURL(reply.apk);
+      dl.href = url;
+      dl.download = `${pkg.value.trim() || 'com.discord.phoenix'}-patched.apk`;
+      dl.textContent = `ダウンロード (${(reply.apk.size / 1048576).toFixed(1)} MB)`;
+      result.hidden = false;
+    } else {
+      err.textContent = 'Patch failed: ' + reply.message;
+      err.hidden = false;
+    }
+  };
+  worker.onerror = (event) => {
+    worker.terminate();
+    go.disabled = false;
+    go.textContent = 'Patch';
+    err.textContent = 'Patch failed: ' + event.message;
+    err.hidden = false;
+  };
+  worker.postMessage({
+    apks: [...files.files],
+    plugins,
+    packageName: pkg.value.trim() || null,
+  });
+};
+</script>
+</body>
+</html>
