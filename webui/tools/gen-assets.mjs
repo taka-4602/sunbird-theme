@@ -36,10 +36,57 @@ rmSync(plugins, { recursive: true, force: true });
 cpSync(join(site, 'plugins'), plugins, { recursive: true });
 mkdirSync(join(root, 'public'), { recursive: true });
 
-// --- plugins/index.json from each bundle's // @banner lines ---
+// The sunbird:manifest custom section plugin-pack writes into a component (or a nested core
+// module). Same LEB scan as web/tools/bundle-plugins.ts's wasmManifest.
+const wasmManifest = (bytes) => {
+   const leb = (at) => {
+      let value = 0;
+      for (let shift = 0; ; shift += 7) {
+         const byte = bytes[at++] ?? 0;
+         value += (byte & 0x7f) * 2 ** shift;
+         if (!(byte & 0x80)) return [value, at];
+      }
+   };
+   const scan = (start, end) => {
+      const component = bytes.readUInt16LE(start + 6) === 1;
+      for (let at = start + 8; at < end;) {
+         const id = bytes[at];
+         const [size, body] = leb(at + 1);
+         at = body + size;
+         if (id === 0) {
+            const [length, name] = leb(body);
+            if (bytes.toString('utf8', name, name + length) === 'sunbird:manifest') {
+               return JSON.parse(bytes.toString('utf8', name + length, at));
+            }
+         } else if (component && (id === 1 || id === 4)) {
+            const found = scan(body, at);
+            if (found) return found;
+         }
+      }
+   };
+   return scan(0, bytes.length);
+};
+
+// --- plugins/index.json from each bundle's // @banner lines or sunbird:manifest section ---
 const index = [];
 const pluginCrcs = {};
 for (const name of readdirSync(plugins)) {
+   if (name.endsWith('.wasm')) {
+      const bytes = readFileSync(join(plugins, name));
+      const manifest = wasmManifest(bytes);
+      const id = name.replace(/\.wasm$/, '');
+      // An Android-only site skips plugins whose manifest pins other platforms.
+      if (manifest?.platform !== undefined && ![manifest.platform].flat().includes('mobile'))
+         continue;
+      index.push({
+         name: manifest?.name ?? id,
+         description: manifest?.description ?? '',
+         ...(manifest?.warning ? { warning: manifest.warning } : {}),
+         format: 'wasm',
+      });
+      pluginCrcs[id] = crc32(bytes);
+      continue;
+   }
    if (!name.endsWith('.js')) continue;
    const text = readFileSync(join(plugins, name), 'utf8');
    const banner = {};
@@ -59,6 +106,7 @@ for (const name of readdirSync(plugins)) {
    });
    pluginCrcs[id] = crc32(readFileSync(join(plugins, name)));
 }
+index.sort((a, b) => a.name.localeCompare(b.name));
 writeFileSync(join(plugins, 'index.json'), JSON.stringify(index, null, 2));
 
 // --- loader version: the string baked into the .so by runtime/build.rs ---
