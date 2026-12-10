@@ -61,6 +61,8 @@ pub mod message_fade;
 pub mod modal;
 pub mod menu;
 #[cfg(desktop_locators)]
+pub mod pending;
+#[cfg(desktop_locators)]
 pub mod profile_roles;
 #[cfg(desktop_locators)]
 pub mod rail;
@@ -100,6 +102,8 @@ pub mod video;
 pub mod views;
 #[cfg(desktop_locators)]
 pub mod titlebar;
+#[cfg(desktop_locators)]
+pub mod tokio;
 #[cfg(desktop_locators)]
 pub mod wheel;
 
@@ -564,6 +568,29 @@ pub const LOCATORS: &[Locator] = &[
          Ok(format!("{found:x?}"))
       },
    },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "gpui text styles",
+      families: DESKTOP,
+      run:      |ix| {
+         let style = gpui_layout::gpui_layouts(ix, &gpui::gpui(ix)?)?.style;
+         match (
+            style.font_weight,
+            style.font_style,
+            style.underline,
+            style.strikethrough,
+         ) {
+            (Some(weight), Some(italic), Some(underline), Some(strike)) => {
+               Ok(format!(
+                  "family +{:#x}, weight +{weight:#x}, style +{italic:#x}, underline \
+                   {underline:x?}, strikethrough {strike:x?}",
+                  style.font_family
+               ))
+            },
+            missing => Err(format!("text styles missing from {missing:x?}")),
+         }
+      },
+   },
    #[cfg(any(target_arch = "x86_64", target_os = "macos"))]
    Locator {
       name:     "composer buttons",
@@ -819,6 +846,36 @@ pub const LOCATORS: &[Locator] = &[
       name:     "commands",
       families: DESKTOP,
       run:      |ix| commands::commands(ix).map(|found| format!("{found:x?}")),
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "built-in commands",
+      families: DESKTOP,
+      run:      |ix| {
+         let table = commands::builtin_table(ix)?;
+         let code = commands::builtin_code(ix, &table)?;
+         let run = commands::builtin_run(ix, &code)?;
+         let submit = commands::submit(ix)?;
+         let lookup = commands::builtin_lookup(ix, &table, &run, submit)?;
+         let used = commands::builtin_analytics(ix, &lookup)?;
+         Ok(format!(
+            "{} {code:x?} {run:x?} {submit:x?} {lookup:x?} {used:x?}",
+            table.names.join(" ")
+         ))
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "built-in command lists",
+      families: DESKTOP,
+      run:      |ix| {
+         let table = commands::builtin_table(ix)?;
+         let code = commands::builtin_code(ix, &table)?;
+         let choices = commands::builtin_choices(ix, &code)?;
+         let options = commands::builtin_option_layout(ix, &choices)?;
+         let sections = commands::builtin_sections(ix, &table, &code)?;
+         Ok(format!("{choices:x?} {options:x?} {sections:x?}"))
+      },
    },
    #[cfg(desktop_locators)]
    Locator {
@@ -1266,6 +1323,15 @@ pub const LOCATORS: &[Locator] = &[
                ephemeral(found.sibling_ephemeral)
             )
          })
+      },
+   },
+   #[cfg(desktop_locators)]
+   Locator {
+      name:     "pending delete",
+      families: DESKTOP,
+      run:      |ix| {
+         pending::pending_delete(ix)
+            .map(|found| format!("record {:#x}, remove {:#x}", found.record, found.remove))
       },
    },
    #[cfg(desktop_locators)]

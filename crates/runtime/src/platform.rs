@@ -17,6 +17,7 @@ use rquickjs::{
 };
 
 use crate::{
+   account::FrontAccount,
    discord::{
       Authorization,
       DiscordError,
@@ -223,6 +224,9 @@ pub enum Decoration {
    ServerTooltip,
    /// A titled section on phone profiles, by user id.
    ProfileSection,
+   /// Under a message's content like [`Self::MessageContent`], its text
+   /// taken as Discord markup in the message's server and channel.
+   MessageContentMarkup,
 }
 
 /// An icon a decoration draws, filled with `color` (32-bit ARGB). Phones show
@@ -695,6 +699,9 @@ pub struct WasmCommand {
    /// What `declare` declared, or `None` for a `register`ed command, which
    /// takes the text typed after its name.
    pub parameters:  Option<Vec<crate::arguments::Parameter>>,
+   /// The subcommands it declared, run by the path after its name, none for
+   /// a command without.
+   pub subcommands: Vec<crate::arguments::Subcommand>,
 }
 
 /// What a wasm slash command left to do once its reply was shown.
@@ -728,6 +735,13 @@ pub trait Platform: Sync {
    /// returns its JSON reply, on clients that have the command layer.
    fn command(&self, _name: &str, _request: &str) -> Result<String, DiscordError> {
       Err(DiscordError::NoCommands)
+   }
+
+   /// The account in front, on a platform that keeps several signed in at
+   /// once. Plugin hooks ask from Discord's own threads, so it reads only
+   /// what the platform already holds and never calls into Discord.
+   fn front_account(&self) -> FrontAccount {
+      FrontAccount::Untracked
    }
 
    /// Keeps the platform's own JS state in `ctx`'s userdata.
