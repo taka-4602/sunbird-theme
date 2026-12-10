@@ -148,7 +148,7 @@ mod tests {
    }
 
    #[test]
-   fn injects_background_image_under_root() {
+   fn injects_background_image_under_chat_panel() {
       let mut applier = ThemeApplier::new();
       applier.set_colors(Some(ColorsSelection {
          background: Some(BackgroundSelection {
@@ -160,12 +160,22 @@ mod tests {
          ..ColorsSelection::default()
       }));
 
-      let mut ops = vec![Op::Root { id: 7 }];
+      let mut ops = vec![Op::Create {
+         id:    7,
+         kind:  ViewKind::View,
+         props: vec![
+            (
+               Prop::ACCESSIBILITY_ID,
+               Value::Str("panels-chat".to_owned()),
+            ),
+            (prop!("width"), Value::Str("fill".to_owned())),
+         ],
+      }];
       assert!(applier.rewrite_batch(&mut ops));
 
       let image_id = match ops.as_slice() {
          [
-            Op::Root { .. },
+            Op::Create { id: 7, .. },
             Op::Create {
                id,
                kind: ViewKind::Image,

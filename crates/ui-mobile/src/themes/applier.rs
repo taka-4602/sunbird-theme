@@ -82,9 +82,11 @@ pub struct ThemeApplier {
    palette: ColorPalette,
    /// Original un-themed themeable props per live node id.
    originals: HashMap<i32, NodeOriginals>,
-   /// Root node ids observed in `Op::Root`.
-   roots: HashSet<i32>,
-   /// Injected background image node per root (`root_id -> image_id`).
+   /// Live `panels-chat` container ids — the pane that holds the message
+   /// list. The background image is injected under these only, so the
+   /// channel/member panes keep their opaque surfaces on phone layouts.
+   bg_parents: HashSet<i32>,
+   /// Injected background image node per pane (`pane_id -> image_id`).
    bg_images: HashMap<i32, i32>,
    /// Next id for an injected node (counts down from `INJECTED_ID_BASE`).
    next_injected_id: i32,
@@ -110,7 +112,7 @@ impl ThemeApplier {
          state: ThemesState::default(),
          palette: ColorPalette::default(),
          originals: HashMap::new(),
-         roots: HashSet::new(),
+         bg_parents: HashSet::new(),
          bg_images: HashMap::new(),
          next_injected_id: INJECTED_ID_BASE,
       }
@@ -251,7 +253,7 @@ impl ThemeApplier {
       }
 
       // Keep injected background images pinned as the first child of their
-      // root: `Children` replaces the whole list and `ChildEdits` cursors were
+      // pane: `Children` replaces the whole list and `ChildEdits` cursors were
       // computed without our node, so both would drop it unguarded.
       if !self.bg_images.is_empty() {
          for op in ops.iter_mut() {
@@ -284,13 +286,13 @@ impl ThemeApplier {
 
       if self.background().is_some() {
          let pending: Vec<i32> = self
-            .roots
+            .bg_parents
             .iter()
-            .filter(|root| !self.bg_images.contains_key(*root))
+            .filter(|pane| !self.bg_images.contains_key(*pane))
             .copied()
             .collect();
-         for root in pending {
-            ops.extend(self.inject_background(root));
+         for pane in pending {
+            ops.extend(self.inject_background(pane));
             changed = true;
          }
       }
@@ -333,17 +335,17 @@ impl ThemeApplier {
       }
 
       let background = self.background().cloned();
-      let roots: Vec<i32> = self.roots.iter().copied().collect();
-      for root in roots {
-         match (&background, self.bg_images.get(&root).copied()) {
-            (Some(_), None) => ops.extend(self.inject_background(root)),
+      let panes: Vec<i32> = self.bg_parents.iter().copied().collect();
+      for pane in panes {
+         match (&background, self.bg_images.get(&pane).copied()) {
+            (Some(_), None) => ops.extend(self.inject_background(pane)),
             (Some(background), Some(image)) => ops.push(Op::Update {
                id: image,
                props: background_props(background),
             }),
             (None, Some(image)) => {
                ops.push(Op::Delete { ids: vec![image] });
-               self.bg_images.remove(&root);
+               self.bg_images.remove(&pane);
             },
             (None, None) => {},
          }
@@ -352,14 +354,14 @@ impl ThemeApplier {
    }
 
    /// Appends the `Create` + `ChildEdits` ops that place an absolutely
-   /// positioned background image as the first child of `root`.
-   fn inject_background(&mut self, root: i32) -> Vec<Op> {
+   /// positioned background image as the first child of `pane`.
+   fn inject_background(&mut self, pane: i32) -> Vec<Op> {
       let Some(background) = self.background().cloned() else {
          return Vec::new();
       };
       let id = self.next_injected_id;
       self.next_injected_id -= 1;
-      self.bg_images.insert(root, id);
+      self.bg_images.insert(pane, id);
       vec![
          Op::Create {
             id,
@@ -367,7 +369,7 @@ impl ThemeApplier {
             props: background_props(&background),
          },
          Op::ChildEdits {
-            id: root,
+            id: pane,
             edits: vec![ChildEdit {
                keep: 0,
                del:  0,
@@ -383,6 +385,9 @@ impl ThemeApplier {
             Op::Create { id, kind, props } => {
                if self.bg_images.values().any(|image| image == id) {
                   continue;
+               }
+               if is_chat_panel(props) {
+                  self.bg_parents.insert(*id);
                }
                let kept = props
                   .iter()
@@ -400,6 +405,9 @@ impl ThemeApplier {
                }
             },
             Op::Update { id, props } => {
+               if is_chat_panel(props) {
+                  self.bg_parents.insert(*id);
+               }
                if let Some(entry) = self.originals.get_mut(id) {
                   for (prop, value) in props {
                      if is_themeable_prop(*prop) {
@@ -412,14 +420,11 @@ impl ThemeApplier {
                for id in ids {
                   self.originals.remove(id);
                   self.bg_images.remove(id);
-                  self.roots.remove(id);
+                  self.bg_parents.remove(id);
                }
                // A subtree delete can take an injected node down with it while
-               // its root survives; drop the mapping so it is re-injected.
+               // its pane survives; drop the mapping so it is re-injected.
                self.bg_images.retain(|_, image| !ids.contains(image));
-            },
-            Op::Root { id } => {
-               self.roots.insert(*id);
             },
             _ => {},
          }
@@ -619,8 +624,19 @@ fn snake_to_pascal_icon(snake: &str) -> String {
    out
 }
 
+/// `accessibilityId` of the pane that holds the message list — the only
+/// surface a theme background image is injected under.
+const CHAT_PANEL_AID: &str = "panels-chat";
+
+fn is_chat_panel(props: &Props) -> bool {
+   matches!(
+      get_prop(props, Prop::ACCESSIBILITY_ID),
+      Some(Value::Str(aid)) if aid == CHAT_PANEL_AID
+   )
+}
+
 /// Props for an injected background image: absolutely positioned to fill its
-/// root and drawn behind the root's real children.
+/// pane and drawn behind the pane's real children.
 fn background_props(background: &BackgroundSelection) -> Props {
    let mut props: Props = vec![
       (ABSOLUTE, Value::Bool(true)),
