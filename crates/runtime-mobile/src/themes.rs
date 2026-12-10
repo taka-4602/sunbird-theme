@@ -155,7 +155,13 @@ pub fn set_colors(selection: Option<ColorsSelection>) {
       let mut guard = applier();
       guard.set_colors(selection);
       save_state(guard.state());
-      refresh_ops_for(&guard)
+      let ops = refresh_ops_for(&mut guard);
+      log::info!(
+         "themes: refresh produced {} ops, injected={}",
+         ops.len(),
+         guard.has_injections()
+      );
+      ops
    };
    apply_refresh(&ops);
 }
@@ -165,7 +171,7 @@ pub fn set_fonts(selection: Option<FontsSelection>) {
       let mut guard = applier();
       guard.set_fonts(selection);
       save_state(guard.state());
-      refresh_ops_for(&guard)
+      refresh_ops_for(&mut guard)
    };
    apply_refresh(&ops);
 }
@@ -175,7 +181,7 @@ pub fn set_icons(selection: Option<IconsSelection>) {
       let mut guard = applier();
       guard.set_icons(selection);
       save_state(guard.state());
-      refresh_ops_for(&guard)
+      refresh_ops_for(&mut guard)
    };
    apply_refresh(&ops);
 }
@@ -185,7 +191,7 @@ pub fn set_emoji(selection: Option<EmojiSelection>) {
       let mut guard = applier();
       guard.set_emoji(selection);
       save_state(guard.state());
-      refresh_ops_for(&guard)
+      refresh_ops_for(&mut guard)
    };
    apply_refresh(&ops);
 }
@@ -195,7 +201,7 @@ pub fn clear_all() {
       let mut guard = applier();
       guard.set_state(ThemesState::default());
       save_state(guard.state());
-      refresh_ops_for(&guard)
+      refresh_ops_for(&mut guard)
    };
    apply_refresh(&ops);
 }
@@ -320,12 +326,12 @@ fn theme_id(file: &str) -> Option<&str> {
 }
 
 #[cfg(target_os = "android")]
-fn refresh_ops_for(guard: &ThemeApplier) -> Vec<Op> {
+fn refresh_ops_for(guard: &mut ThemeApplier) -> Vec<Op> {
    guard.refresh_ops_with_emoji(Some(&android::draw_cached_emoji))
 }
 
 #[cfg(not(target_os = "android"))]
-fn refresh_ops_for(guard: &ThemeApplier) -> Vec<Op> {
+fn refresh_ops_for(guard: &mut ThemeApplier) -> Vec<Op> {
    guard.refresh_ops()
 }
 
@@ -346,10 +352,12 @@ impl bridge::Sink for ThemeSink {
          Ok(ops) => ops,
          Err(_) => return bridge::Action::Pass,
       };
+      let mut guard = applier();
       #[cfg(target_os = "android")]
-      let changed = applier().rewrite_batch_with_emoji(&mut ops, Some(&android::draw_cached_emoji));
+      let changed = guard.rewrite_batch_with_emoji(&mut ops, Some(&android::draw_cached_emoji));
       #[cfg(not(target_os = "android"))]
-      let changed = applier().rewrite_batch(&mut ops);
+      let changed = guard.rewrite_batch(&mut ops);
+      drop(guard);
       if changed {
          bridge::Action::Replace(phoenix_ui_mobile::encode(&ops))
       } else {

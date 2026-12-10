@@ -2,18 +2,19 @@
 //! emoji, and tracks original props so live views update immediately when the
 //! theme changes or is cleared.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use phoenix_wire::{Key, Value};
 
 use crate::{
-   Op, Prop, Props, ViewKind, get_prop, prop, set_prop,
+   ChildEdit, Op, Prop, Props, ViewKind, get_prop, prop, set_prop,
    themes::{
       color::{Category, ColorPalette, infer_base_from_background},
       emoji,
       fonts::{DEFAULT_FONT_WEIGHT, resolve_font_path},
       state::{
-         ColorsSelection, EmojiSelection, FontsSelection, IconsSelection, ThemeBase, ThemesState,
+         BackgroundSelection, ColorsSelection, EmojiSelection, FontsSelection, IconsSelection,
+         ThemeBase, ThemesState,
       },
    },
 };
@@ -54,6 +55,19 @@ const ITALIC: Prop = prop!("italic");
 const IMAGE: Prop = prop!("image");
 const ICON: Prop = prop!("icon");
 const LEADING_ICON: Prop = prop!("leadingIcon");
+const ABSOLUTE: Prop = prop!("absolute");
+const TOP: Prop = prop!("top");
+const LEFT: Prop = prop!("left");
+const WIDTH: Prop = prop!("width");
+const HEIGHT: Prop = prop!("height");
+const RESIZE_MODE: Prop = prop!("resizeMode");
+const ALPHA: Prop = prop!("alpha");
+const BLUR: Prop = prop!("blur");
+const ACCESSIBILITY_HIDDEN: Prop = prop!("accessibilityHidden");
+
+/// First id handed to injected nodes, decremented per node. Phoenix's own ids
+/// count up from small values and never reach this range.
+const INJECTED_ID_BASE: i32 = 0x7FFF_F000;
 
 /// Renders `(codepoints, font)` into a local PNG path for font-based emoji
 /// packs.
@@ -68,6 +82,12 @@ pub struct ThemeApplier {
    palette: ColorPalette,
    /// Original un-themed themeable props per live node id.
    originals: HashMap<i32, NodeOriginals>,
+   /// Root node ids observed in `Op::Root`.
+   roots: HashSet<i32>,
+   /// Injected background image node per root (`root_id -> image_id`).
+   bg_images: HashMap<i32, i32>,
+   /// Next id for an injected node (counts down from `INJECTED_ID_BASE`).
+   next_injected_id: i32,
 }
 
 struct NodeOriginals {
@@ -90,6 +110,9 @@ impl ThemeApplier {
          state: ThemesState::default(),
          palette: ColorPalette::default(),
          originals: HashMap::new(),
+         roots: HashSet::new(),
+         bg_images: HashMap::new(),
+         next_injected_id: INJECTED_ID_BASE,
       }
    }
 
@@ -122,6 +145,23 @@ impl ThemeApplier {
             .emoji
             .as_ref()
             .is_some_and(|emoji| emoji.images.is_some() || emoji.font.is_some())
+         || self.background().is_some()
+   }
+
+   /// Whether background image nodes are currently injected.
+   #[must_use]
+   pub fn has_injections(&self) -> bool {
+      !self.bg_images.is_empty()
+   }
+
+   /// The theme's background image, when set with a non-empty URL.
+   fn background(&self) -> Option<&BackgroundSelection> {
+      self
+         .state
+         .colors
+         .as_ref()
+         .and_then(|colors| colors.background.as_ref())
+         .filter(|background| !background.url.is_empty())
    }
 
    /// Updates the active base theme (e.g. from `AppState.setTheme`), rebuilding
@@ -169,8 +209,9 @@ impl ThemeApplier {
    }
 
    /// Records original themeable props from `ops` and rewrites `ops` in place
-   /// when overrides are active. Returns `true` if any op was modified.
-   pub fn rewrite_batch(&mut self, ops: &mut [Op]) -> bool {
+   /// when overrides are active. Returns `true` if any op was modified or
+   /// appended.
+   pub fn rewrite_batch(&mut self, ops: &mut Vec<Op>) -> bool {
       self.rewrite_batch_with_emoji(ops, None)
    }
 
@@ -178,7 +219,7 @@ impl ThemeApplier {
    /// `(codepoints, font)` into a local PNG path for font-based emoji packs.
    pub fn rewrite_batch_with_emoji(
       &mut self,
-      ops: &mut [Op],
+      ops: &mut Vec<Op>,
       draw_emoji: Option<EmojiRenderer<'_>>,
    ) -> bool {
       if !self.base_explicit
@@ -196,7 +237,7 @@ impl ThemeApplier {
       }
 
       let mut changed = false;
-      for op in ops {
+      for op in ops.iter_mut() {
          match op {
             Op::Create { kind, props, .. } => {
                changed |= self.apply_to_props(Some(kind), props, draw_emoji);
@@ -208,20 +249,65 @@ impl ThemeApplier {
             _ => {},
          }
       }
+
+      // Keep injected background images pinned as the first child of their
+      // root: `Children` replaces the whole list and `ChildEdits` cursors were
+      // computed without our node, so both would drop it unguarded.
+      if !self.bg_images.is_empty() {
+         for op in ops.iter_mut() {
+            match op {
+               Op::Children { id, ids } => {
+                  if let Some(&image) = self.bg_images.get(id)
+                     && !ids.contains(&image)
+                  {
+                     ids.insert(0, image);
+                     changed = true;
+                  }
+               },
+               Op::ChildEdits { id, edits } => {
+                  if self.bg_images.contains_key(id) {
+                     edits.insert(
+                        0,
+                        ChildEdit {
+                           keep: 1,
+                           del:  0,
+                           ins:  Vec::new(),
+                        },
+                     );
+                     changed = true;
+                  }
+               },
+               _ => {},
+            }
+         }
+      }
+
+      if self.background().is_some() {
+         let pending: Vec<i32> = self
+            .roots
+            .iter()
+            .filter(|root| !self.bg_images.contains_key(*root))
+            .copied()
+            .collect();
+         for root in pending {
+            ops.extend(self.inject_background(root));
+            changed = true;
+         }
+      }
+
       changed
    }
 
    /// Builds `Op::Update` ops to apply the current theme (or restore original
-   /// props when cleared) across all tracked live nodes.
-   #[must_use]
-   pub fn refresh_ops(&self) -> Vec<Op> {
+   /// props when cleared) across all tracked live nodes, plus the ops that
+   /// inject, update, or delete background image nodes.
+   pub fn refresh_ops(&mut self) -> Vec<Op> {
       self.refresh_ops_with_emoji(None)
    }
 
    /// Like [`Self::refresh_ops`], with an optional font-based emoji renderer.
-   #[must_use]
    pub fn refresh_ops_with_emoji(
-      &self,
+      &mut self,
       draw_emoji: Option<EmojiRenderer<'_>>,
    ) -> Vec<Op> {
       let mut ops = Vec::with_capacity(self.originals.len());
@@ -245,13 +331,59 @@ impl ThemeApplier {
             ops.push(Op::Update { id, props });
          }
       }
+
+      let background = self.background().cloned();
+      let roots: Vec<i32> = self.roots.iter().copied().collect();
+      for root in roots {
+         match (&background, self.bg_images.get(&root).copied()) {
+            (Some(_), None) => ops.extend(self.inject_background(root)),
+            (Some(background), Some(image)) => ops.push(Op::Update {
+               id: image,
+               props: background_props(background),
+            }),
+            (None, Some(image)) => {
+               ops.push(Op::Delete { ids: vec![image] });
+               self.bg_images.remove(&root);
+            },
+            (None, None) => {},
+         }
+      }
       ops
+   }
+
+   /// Appends the `Create` + `ChildEdits` ops that place an absolutely
+   /// positioned background image as the first child of `root`.
+   fn inject_background(&mut self, root: i32) -> Vec<Op> {
+      let Some(background) = self.background().cloned() else {
+         return Vec::new();
+      };
+      let id = self.next_injected_id;
+      self.next_injected_id -= 1;
+      self.bg_images.insert(root, id);
+      vec![
+         Op::Create {
+            id,
+            kind: ViewKind::Image,
+            props: background_props(&background),
+         },
+         Op::ChildEdits {
+            id: root,
+            edits: vec![ChildEdit {
+               keep: 0,
+               del:  0,
+               ins:  vec![id],
+            }],
+         },
+      ]
    }
 
    fn track_originals(&mut self, ops: &[Op]) {
       for op in ops {
          match op {
             Op::Create { id, kind, props } => {
+               if self.bg_images.values().any(|image| image == id) {
+                  continue;
+               }
                let kept = props
                   .iter()
                   .filter(|(prop, _)| is_themeable_prop(*prop))
@@ -279,7 +411,15 @@ impl ThemeApplier {
             Op::Delete { ids } => {
                for id in ids {
                   self.originals.remove(id);
+                  self.bg_images.remove(id);
+                  self.roots.remove(id);
                }
+               // A subtree delete can take an injected node down with it while
+               // its root survives; drop the mapping so it is re-injected.
+               self.bg_images.retain(|_, image| !ids.contains(image));
+            },
+            Op::Root { id } => {
+               self.roots.insert(*id);
             },
             _ => {},
          }
@@ -477,6 +617,28 @@ fn snake_to_pascal_icon(snake: &str) -> String {
    }
    out.push_str("Icon");
    out
+}
+
+/// Props for an injected background image: absolutely positioned to fill its
+/// root and drawn behind the root's real children.
+fn background_props(background: &BackgroundSelection) -> Props {
+   let mut props: Props = vec![
+      (ABSOLUTE, Value::Bool(true)),
+      (TOP, Value::F64(0.0)),
+      (LEFT, Value::F64(0.0)),
+      (WIDTH, Value::Str("fill".to_owned())),
+      (HEIGHT, Value::Str("fill".to_owned())),
+      (Prop::URI, Value::Str(background.url.clone())),
+      (RESIZE_MODE, Value::Str("cover".to_owned())),
+      (ACCESSIBILITY_HIDDEN, Value::Bool(true)),
+   ];
+   if let Some(alpha) = background.alpha {
+      props.push((ALPHA, Value::F64(alpha)));
+   }
+   if let Some(blur) = background.blur {
+      props.push((BLUR, Value::F64(blur)));
+   }
+   props
 }
 
 fn as_file_uri(path: &str) -> String {

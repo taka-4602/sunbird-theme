@@ -10,9 +10,9 @@ pub mod state;
 pub use applier::ThemeApplier;
 pub use color::{Category, ColorPalette, TokenTable, parse_color};
 pub use state::{
-   ColorValues, ColorsSelection, EmojiSelection, FontSource, FontVariant, FontsSelection,
-   IconsSelection, ParsedTheme, STATE_FORMAT, SYSTEM_EMOJI_FONT, ThemeBase, ThemesState,
-   parse_theme_json,
+   BackgroundSelection, ColorValues, ColorsSelection, EmojiSelection, FontSource, FontVariant,
+   FontsSelection, IconsSelection, ParsedTheme, STATE_FORMAT, SYSTEM_EMOJI_FONT, ThemeBase,
+   ThemesState, parse_theme_json,
 };
 
 #[cfg(test)]
@@ -145,6 +145,80 @@ mod tests {
          .semantic_argb("BACKGROUND_BASE_LOWER", ThemeBase::Darker)
          .expect("BACKGROUND_BASE_LOWER exists");
       assert_eq!(palette.remap(default, category), Some(0xFF19_2219));
+   }
+
+   #[test]
+   fn injects_background_image_under_root() {
+      let mut applier = ThemeApplier::new();
+      applier.set_colors(Some(ColorsSelection {
+         background: Some(BackgroundSelection {
+            url:   "https://example.com/bg.png".to_owned(),
+            alpha: Some(0.5),
+            blur:  None,
+         }),
+         ..ColorsSelection::default()
+      }));
+
+      let mut ops = vec![Op::Root { id: 7 }];
+      assert!(applier.rewrite_batch(&mut ops));
+
+      let image_id = match ops.as_slice() {
+         [
+            Op::Root { .. },
+            Op::Create {
+               id,
+               kind: ViewKind::Image,
+               props,
+            },
+            Op::ChildEdits { id: 7, edits },
+         ] => {
+            assert_eq!(
+               get_prop(props, Prop::URI),
+               Some(&Value::Str("https://example.com/bg.png".to_owned()))
+            );
+            assert_eq!(edits.len(), 1);
+            assert_eq!(edits[0].keep, 0);
+            assert_eq!(edits[0].del, 0);
+            assert_eq!(edits[0].ins, vec![*id]);
+            *id
+         },
+         other => panic!("unexpected ops: {other:?}"),
+      };
+
+      // Guest child-list ops keep the image pinned at index 0.
+      let mut ops = vec![
+         Op::Children {
+            id:  7,
+            ids: vec![10, 11],
+         },
+         Op::ChildEdits {
+            id:    7,
+            edits: vec![crate::ChildEdit {
+               keep: 0,
+               del:  1,
+               ins:  vec![12],
+            }],
+         },
+      ];
+      assert!(applier.rewrite_batch(&mut ops));
+      let Op::Children { ids, .. } = &ops[0] else {
+         panic!("expected Children");
+      };
+      assert_eq!(ids[0], image_id);
+      let Op::ChildEdits { edits, .. } = &ops[1] else {
+         panic!("expected ChildEdits");
+      };
+      assert_eq!(edits[0].keep, 1);
+      assert!(edits[0].ins.is_empty());
+
+      // Clearing colors deletes the injected node.
+      applier.set_colors(None);
+      let refresh = applier.refresh_ops();
+      assert!(
+         refresh
+            .iter()
+            .any(|op| matches!(op, Op::Delete { ids } if ids.contains(&image_id)))
+      );
    }
 
    #[test]

@@ -77,7 +77,17 @@ pub struct ColorValues {
    pub raw: BTreeMap<String, String>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Vendetta `background` field: an image drawn behind the app root.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct BackgroundSelection {
+   pub url: String,
+   #[serde(default, skip_serializing_if = "Option::is_none")]
+   pub alpha: Option<f64>,
+   #[serde(default, skip_serializing_if = "Option::is_none")]
+   pub blur: Option<f64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct ColorsSelection {
    #[serde(default)]
    pub plugin: String,
@@ -87,6 +97,8 @@ pub struct ColorsSelection {
    pub theme: String,
    #[serde(default)]
    pub values: ColorValues,
+   #[serde(default, skip_serializing_if = "Option::is_none")]
+   pub background: Option<BackgroundSelection>,
 }
 
 const fn default_font_weight() -> i32 {
@@ -182,7 +194,7 @@ impl Default for ThemesState {
 }
 
 /// Metadata and color overrides parsed from a standalone `.json` theme file.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct ParsedTheme {
    pub name: String,
    pub description: Option<String>,
@@ -193,6 +205,15 @@ pub struct ParsedTheme {
 #[derive(Deserialize)]
 struct ThemeAuthor {
    name: String,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum BackgroundInput {
+   /// Vendetta object form: `{ url, blur?, alpha? }`.
+   Full(BackgroundSelection),
+   /// Bare image URL.
+   Url(String),
 }
 
 #[derive(Deserialize)]
@@ -225,6 +246,9 @@ struct StandaloneThemeJson {
    theme: Option<String>,
    #[serde(default)]
    values: Option<ColorValues>,
+   /// Vendetta background image.
+   #[serde(default)]
+   background: Option<BackgroundInput>,
 }
 
 /// Parses either a Valenced `ColorsSelection` JSON or a Vendetta/Bunny/Revenge
@@ -304,6 +328,16 @@ pub fn parse_theme_json(fallback_name: &str, json: &str) -> Result<ParsedTheme, 
       }
    };
 
+   let background = raw.background.and_then(|input| match input {
+      BackgroundInput::Full(selection) if !selection.url.is_empty() => Some(selection),
+      BackgroundInput::Url(url) if !url.is_empty() => Some(BackgroundSelection {
+         url,
+         alpha: None,
+         blur: None,
+      }),
+      _ => None,
+   });
+
    Ok(ParsedTheme {
       description,
       authors,
@@ -312,6 +346,7 @@ pub fn parse_theme_json(fallback_name: &str, json: &str) -> Result<ParsedTheme, 
          group: String::new(),
          theme: name.clone(),
          values,
+         background,
       },
       name,
    })
