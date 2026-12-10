@@ -108,10 +108,24 @@ pub fn load_at_boot() {
       );
       return;
    }
+   // `resolved` is never persisted, so a remote background must be resolved
+   // (cache read, or a refetch when bg-cache was wiped) before it can draw.
+   let remote = state
+      .colors
+      .as_ref()
+      .and_then(|colors| colors.background.as_ref())
+      .is_some_and(|background| {
+         background.url.starts_with("http://") || background.url.starts_with("https://")
+      });
+   let colors = remote.then(|| state.colors.clone()).flatten();
    let mut guard = applier();
    guard.set_state(state);
    if guard.is_active() {
       log::info!("themes: loaded saved theme state");
+   }
+   drop(guard);
+   if let Some(colors) = colors {
+      std::thread::spawn(move || set_colors(Some(colors)));
    }
 }
 
@@ -150,8 +164,68 @@ pub fn base() -> ThemeBase {
    applier().base()
 }
 
+/// Phoenix's image loader only reads `data:`/`res:` URIs, so an `http(s)`
+/// `background.url` is downloaded once into `<home>/themes/bg-cache/` and the
+/// selection's `resolved` URI rewritten to `data:<mime>;base64,...`.
+/// `data:`/`file:`/`res:` urls pass through untouched.
+fn resolve_background(selection: &mut ColorsSelection) {
+   let Some(background) = selection.background.as_mut() else {
+      return;
+   };
+   if !(background.url.starts_with("http://") || background.url.starts_with("https://")) {
+      background.resolved = None;
+      return;
+   }
+   let Some(dir) = themes_dir().map(|base| base.join("bg-cache")) else {
+      return;
+   };
+   let hash = crc32fast::hash(background.url.as_bytes());
+   let ext = background
+      .url
+      .rsplit('/')
+      .next()
+      .and_then(|name| name.rsplit_once('.').map(|(_, ext)| ext))
+      .filter(|ext| ext.len() <= 5 && ext.chars().all(|c| c.is_ascii_alphanumeric()))
+      .unwrap_or("png");
+   let path = dir.join(format!("bg-{hash:08x}.{ext}"));
+   if !path.exists() {
+      let bytes = match phoenix_runtime::fetch::get(&background.url) {
+         Ok(bytes) => bytes,
+         Err(err) => {
+            log::warn!("themes: background fetch failed: {err}");
+            return;
+         },
+      };
+      if let Err(err) = fs::create_dir_all(&dir).and_then(|()| fs::write(&path, &bytes)) {
+         log::warn!("themes: caching {}: {err}", path.display());
+         return;
+      }
+   }
+   let bytes = match fs::read(&path) {
+      Ok(bytes) => bytes,
+      Err(err) => {
+         log::warn!("themes: reading {}: {err}", path.display());
+         return;
+      },
+   };
+   let mime = match ext {
+      "jpg" | "jpeg" => "image/jpeg",
+      "webp" => "image/webp",
+      "gif" => "image/gif",
+      _ => "image/png",
+   };
+   background.resolved = Some(format!(
+      "data:{mime};base64,{}",
+      base64::Engine::encode(&base64::engine::general_purpose::STANDARD, bytes)
+   ));
+}
+
 pub fn set_colors(selection: Option<ColorsSelection>) {
    let ops = {
+      let mut selection = selection;
+      if let Some(selection) = selection.as_mut() {
+         resolve_background(selection);
+      }
       let mut guard = applier();
       guard.set_colors(selection);
       save_state(guard.state());

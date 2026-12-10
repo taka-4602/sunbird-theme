@@ -81,6 +81,11 @@ pub struct ColorValues {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct BackgroundSelection {
    pub url: String,
+   /// `data:` URI resolved from a remote `url` by the runtime — the image
+   /// loader reads `data:`/`res:` only, never fetched over the network.
+   /// Runtime-owned, never persisted.
+   #[serde(skip)]
+   pub resolved: Option<String>,
    #[serde(default, skip_serializing_if = "Option::is_none")]
    pub alpha: Option<f64>,
    #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -332,6 +337,7 @@ pub fn parse_theme_json(fallback_name: &str, json: &str) -> Result<ParsedTheme, 
       BackgroundInput::Full(selection) if !selection.url.is_empty() => Some(selection),
       BackgroundInput::Url(url) if !url.is_empty() => Some(BackgroundSelection {
          url,
+         resolved: None,
          alpha: None,
          blur: None,
       }),

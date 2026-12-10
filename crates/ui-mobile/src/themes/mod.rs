@@ -152,9 +152,10 @@ mod tests {
       let mut applier = ThemeApplier::new();
       applier.set_colors(Some(ColorsSelection {
          background: Some(BackgroundSelection {
-            url:   "https://example.com/bg.png".to_owned(),
-            alpha: Some(0.5),
-            blur:  None,
+            url:      "https://example.com/bg.png".to_owned(),
+            resolved: Some("data:image/png;base64,AAAA".to_owned()),
+            alpha:    Some(0.5),
+            blur:     None,
          }),
          ..ColorsSelection::default()
       }));
@@ -174,7 +175,7 @@ mod tests {
          ] => {
             assert_eq!(
                get_prop(props, Prop::URI),
-               Some(&Value::Str("https://example.com/bg.png".to_owned()))
+               Some(&Value::Str("data:image/png;base64,AAAA".to_owned()))
             );
             assert_eq!(edits.len(), 1);
             assert_eq!(edits[0].keep, 0);

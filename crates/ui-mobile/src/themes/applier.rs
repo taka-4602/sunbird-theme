@@ -628,7 +628,15 @@ fn background_props(background: &BackgroundSelection) -> Props {
       (LEFT, Value::F64(0.0)),
       (WIDTH, Value::Str("fill".to_owned())),
       (HEIGHT, Value::Str("fill".to_owned())),
-      (Prop::URI, Value::Str(background.url.clone())),
+      (
+         Prop::URI,
+         Value::Str(
+            background
+               .resolved
+               .clone()
+               .unwrap_or_else(|| background.url.clone()),
+         ),
+      ),
       (RESIZE_MODE, Value::Str("cover".to_owned())),
       (ACCESSIBILITY_HIDDEN, Value::Bool(true)),
    ];
