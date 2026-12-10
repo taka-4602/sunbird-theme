@@ -34,6 +34,10 @@ use crate::settings::{
       main_sections,
    },
    plugin::plugin_sections,
+   themes::{
+      theme_detail_sections,
+      themes_sections,
+   },
    tree::{
       Tree,
       same_shape,
@@ -242,7 +246,11 @@ impl Settings {
          },
          Job::Submit(Field::Code(_))
          | Job::Press(
-            Press::PickFile | Press::OpenSite | Press::Measure | Press::CheckUpdates,
+            Press::PickFile
+            | Press::PickThemeFile
+            | Press::OpenSite
+            | Press::Measure
+            | Press::CheckUpdates,
          ) => Vec::new(),
          Job::Refresh
          | Job::Press(
@@ -253,7 +261,9 @@ impl Settings {
             | Press::StartDiscordUpdate,
          )
          | Job::Picked(_)
-         | Job::Submit(Field::Install | Field::Setting(..)) => self.rerender_all(None),
+         | Job::Submit(Field::Install | Field::InstallTheme | Field::Setting(..)) => {
+            self.rerender_all(None)
+         },
          Job::Press(Press::OpenMain) => self.open_page(PageKind::Main),
          Job::Press(Press::OpenConsole) => {
             let mut ops = self.open_page(PageKind::Console);
@@ -267,16 +277,23 @@ impl Settings {
          },
          Job::Press(Press::EditCode(index)) => self.open_page(PageKind::Code(index)),
          Job::Press(Press::OpenDiscordUpdate) => self.open_page(PageKind::DiscordUpdate),
+         Job::Press(Press::OpenThemes) => {
+            self.theme_status = None;
+            self.open_page(PageKind::Themes)
+         },
+         Job::Press(Press::OpenTheme(index)) => self.open_page(PageKind::ThemeDetail(index)),
+         Job::Press(Press::ClearTheme) => self.rerender_all(None),
          Job::Press(
             press @ (Press::Toggle(_)
             | Press::Setting(..)
             | Press::Choose(..)
+            | Press::ToggleTheme(_)
             | Press::ToggleStaff
             | Press::ToggleRemoteShell
             | Press::ToggleChannel),
          ) => self.rerender_all(Some(press)),
          Job::Press(Press::Back) => self.close_top(),
-         Job::Press(Press::Uninstall(_)) => {
+         Job::Press(Press::Uninstall(_) | Press::UninstallTheme(_)) => {
             let mut ops = self.close_top();
             ops.extend(self.rerender_all(None));
             ops
@@ -326,6 +343,20 @@ impl Settings {
             #[cfg(not(target_os = "android"))]
             let sections = Vec::new();
             ("Discord update".to_owned(), sections)
+         },
+         PageKind::Themes => {
+            (
+               "Themes".to_owned(),
+               themes_sections(self.theme_status.as_ref(), &crate::themes::list_installed()),
+            )
+         },
+         PageKind::ThemeDetail(index) => {
+            crate::themes::list_installed().get(index).map_or_else(
+               || ("Theme".to_owned(), Vec::new()),
+               |theme| {
+                  (theme.name.clone(), theme_detail_sections(index, theme))
+               },
+            )
          },
       }
    }

@@ -16,6 +16,7 @@ mod plugin;
 mod render;
 mod rows;
 pub mod theme;
+mod themes;
 mod tree;
 #[cfg(target_os = "android")] mod updater;
 
@@ -82,6 +83,7 @@ const ICON_RELOAD: &str = "res://ic_mana_puzzle_piece_retry";
 const ICON_UNINSTALL: &str = "res://ic_mana_puzzle_piece_minus";
 const ICON_CONSOLE: &str = "res://ic_mana_angle_brackets";
 const ICON_FILE: &str = "res://ic_mana_image_file_up";
+const ICON_THEME: &str = "res://ic_mana_paintbrush_thick";
 /// Plugins are named by their index in [`phoenix_runtime::plugins`] as of the
 /// last render, which every install follows with a fresh one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -114,6 +116,16 @@ enum Press {
    /// The page that updates Discord itself, and starting that update.
    OpenDiscordUpdate,
    StartDiscordUpdate,
+   /// The installed-themes page, and a theme's detail page by its index in
+   /// [`crate::themes::list_installed`].
+   OpenThemes,
+   OpenTheme(usize),
+   ToggleTheme(usize),
+   UninstallTheme(usize),
+   /// Drops every active colors/fonts/icons/emoji override.
+   ClearTheme,
+   /// The file picker for a `.json` theme.
+   PickThemeFile,
    /// A progress bar's track, which reports its width for its fill's spring.
    Measure,
    ToggleStaff,
@@ -131,6 +143,8 @@ enum PageKind {
    Plugin(usize),
    Code(usize),
    DiscordUpdate,
+   Themes,
+   ThemeDetail(usize),
 }
 
 /// What the UI thread hands to the worker. UI ops must not be sent from the
@@ -154,10 +168,19 @@ enum Job {
 enum Field {
    Eval,
    Install,
+   /// The theme URL field on the Themes page.
+   InstallTheme,
    /// A text or number setting, indexed like [`Press::Setting`].
    Setting(usize, usize),
    /// A plugin's code, by its index in [`phoenix_runtime::plugins`].
    Code(usize),
+}
+
+/// Which install flow the open file picker feeds.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PickKind {
+   Plugin,
+   Theme,
 }
 
 /// Nodes updated in place, so typing is not interrupted.
@@ -233,6 +256,10 @@ struct Settings {
    force_seq:      i64,
    /// What the last install did, shown on the install page.
    install_status: Option<(String, i64)>,
+   /// What the last theme install did, shown on the themes page.
+   theme_status: Option<(String, i64)>,
+   /// What the next picked file installs.
+   pick:           PickKind,
 }
 
 static SETTINGS: LazyLock<Mutex<Settings>> = LazyLock::new(|| {
@@ -252,6 +279,8 @@ static SETTINGS: LazyLock<Mutex<Settings>> = LazyLock::new(|| {
       log_rows:       HashMap::new(),
       force_seq:      1 << 40,
       install_status: None,
+      theme_status:   None,
+      pick:           PickKind::Plugin,
    })
 });
 
@@ -307,7 +336,7 @@ pub fn start() {
                   .collect::<Vec<_>>();
                state.drafts.retain(|field, _| {
                   match *field {
-                     Field::Eval | Field::Install => true,
+                     Field::Eval | Field::Install | Field::InstallTheme => true,
                      Field::Setting(index, _) | Field::Code(index) => {
                         old.get(index)
                            .is_some_and(|name| names.get(index).is_some_and(|new| new == name))

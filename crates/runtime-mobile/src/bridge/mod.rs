@@ -146,7 +146,9 @@ fn host_call(head: &[u8], frame: impl FnOnce() -> Vec<u8>) -> Action {
       return Action::Drop;
    }
    if crate::settings::theme::wants(head) {
-      crate::settings::theme::set_theme(&frame());
+      let frame = frame();
+      crate::settings::theme::set_theme(&frame);
+      crate::themes::observe_call(&frame);
       return Action::Pass;
    }
    if discord::wants(head) {

@@ -14,6 +14,7 @@ use crate::settings::{
    Field,
    Job,
    LOG_QUEUED,
+   PickKind,
    Press,
    TITLE,
    settings,
@@ -38,8 +39,13 @@ pub fn act(job: &Job) {
       Job::Submit(field) => submit(field),
       Job::Picked(ref picked) => {
          match picked {
-            Ok(Some((file, bytes))) => {
-               installed(phoenix_runtime::install_file(file, bytes.clone()), file);
+            Ok(Some((file, bytes))) => match settings().pick {
+               PickKind::Plugin => {
+                  installed(phoenix_runtime::install_file(file, bytes.clone()), file);
+               },
+               PickKind::Theme => {
+                  theme_status(crate::themes::install_file(file, bytes), file);
+               },
             },
             Ok(None) => {},
             Err(err) => {
@@ -64,6 +70,9 @@ fn submit(field: Field) {
       Field::Eval if !input.is_empty() => phoenix_runtime::evaluate(input),
       Field::Install if !input.is_empty() => {
          installed(phoenix_runtime::install(input), input);
+      },
+      Field::InstallTheme if !input.is_empty() => {
+         theme_status(crate::themes::install_url(input), input);
       },
       Field::Setting(index, at) => {
          let Some(plugin) = plugin(index) else {
@@ -93,13 +102,20 @@ fn submit(field: Field) {
          };
          phoenix_runtime::set_setting(&plugin.name, &setting.key, value);
       },
-      Field::Eval | Field::Install | Field::Code(_) => {},
+      Field::Eval | Field::Install | Field::InstallTheme | Field::Code(_) => {},
    }
 }
 
 fn press(pressed: Press) {
    match pressed {
-      Press::PickFile => crate::picker::pick(),
+      Press::PickFile => {
+         settings().pick = PickKind::Plugin;
+         crate::picker::pick();
+      },
+      Press::PickThemeFile => {
+         settings().pick = PickKind::Theme;
+         crate::picker::pick();
+      },
       // The editor starts from the plugin's code, kept as the field's draft.
       Press::EditCode(index) => {
          if let Some(plugin) = plugin(index)
@@ -184,13 +200,50 @@ fn press(pressed: Press) {
          #[cfg(target_os = "android")]
          crate::discord_update::start();
       },
+      Press::ToggleTheme(index) => toggle_theme(index),
+      Press::UninstallTheme(index) => {
+         if let Some(theme) = crate::themes::list_installed().get(index) {
+            theme_status(crate::themes::uninstall(&theme.id).map(|()| theme.name.clone()), &theme.id);
+         }
+      },
+      Press::ClearTheme => crate::themes::clear_all(),
       Press::OpenMain
       | Press::OpenConsole
       | Press::OpenPlugin(_)
       | Press::OpenDiscordUpdate
+      | Press::OpenThemes
+      | Press::OpenTheme(_)
       | Press::Measure
       | Press::Back => {},
    }
+}
+
+/// Applies an installed theme's colors, or clears them when it was active.
+fn toggle_theme(index: usize) {
+   let installed = crate::themes::list_installed();
+   let Some(theme) = installed.get(index) else {
+      return;
+   };
+   if theme.active {
+      crate::themes::set_colors(None);
+   } else {
+      theme_status(
+         crate::themes::apply_installed(&theme.id).map(|()| theme.name.clone()),
+         &theme.id,
+      );
+   }
+}
+
+/// Records a theme install/apply outcome for the themes page.
+fn theme_status(result: Result<String, phoenix_runtime::Error>, from: &str) {
+   let status = match result {
+      Ok(name) => (format!("Applied {name}"), Color::String.argb()),
+      Err(err) => {
+         log::error!("theme install from {from} failed: {err}");
+         (format!("Install failed: {err}"), Color::Error.argb())
+      },
+   };
+   settings().theme_status = Some(status);
 }
 
 /// Saves the other update channel and asks it for updates, which offer its

@@ -16,6 +16,7 @@ use crate::settings::{
    ICON_FILE,
    ICON_PLUGIN,
    ICON_RELOAD,
+   ICON_THEME,
    Press,
    cards::{
       BLURPLE,
@@ -89,6 +90,7 @@ pub fn main_sections(plugins: &[PluginInfo]) -> Vec<Tree> {
          true,
       ),
       button_row("Install plugin", ICON_FILE, Some(Press::OpenInstall), true),
+      button_row("Themes", ICON_THEME, Some(Press::OpenThemes), true),
       button_row("Console", ICON_CONSOLE, Some(Press::OpenConsole), true),
    ]);
    std::iter::once(actions)

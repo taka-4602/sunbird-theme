@@ -180,6 +180,8 @@ pub enum Error {
    Wasm(#[source] wasm::WasmError),
    #[error("{url}: the download is not UTF-8 text")]
    NotUtf8 { url: String },
+   #[error("{message}")]
+   Theme { message: String },
    #[error(transparent)]
    Fetch(#[from] fetch::FetchError),
    #[error("update Sunbird to {version} first, the site's plugins need it")]

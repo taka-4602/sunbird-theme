@@ -1065,7 +1065,7 @@ declare namespace Phoenix {
     readonly bridge: Bridge;
     /// The plugin's own native library. Present with `native` once the user accepted it.
     readonly native?: Native;
-    /// `.theme.css` themes on Desktop Phoenix.
+    /// `.theme.css` themes on Desktop Phoenix, Valenced-style theme state on mobile.
     readonly themes?: Themes;
     /// Spotify behaviors to turn off, on Desktop Phoenix.
     readonly spotify?: Spotify;
@@ -1108,22 +1108,115 @@ declare namespace Phoenix {
   /// `--accent-color`, `--text-normal`, `--text-muted`, `--ui-border-color`, and `--radius-scale`
   /// in a `.theme.css` or `.theme.json` file. Unloading the plugin that applied one brings back
   /// Discord's colors.
+  ///
+  /// On mobile Phoenix, `phoenix.themes` instead carries the Valenced-style selection API
+  /// (`getState`/`setColors`/`setFonts`/`setIcons`/`setEmoji`/`base`/`systemPalettes`/`tokens`)
+  /// while `list`, `apply` and `clear` manage installed `.json` themes.
   interface Themes {
-    /// Whether this Discord build's renderer could be themed.
+    /// Whether this Discord build's renderer could be themed. Desktop Phoenix only.
     supported(): boolean;
-    /// The `*.theme.css` files in the themes folder, by file name.
+    /// The `*.theme.css` files in the themes folder on desktop, the installed `.json` themes on
+    /// mobile, by file name or id.
     list(): InstalledTheme[];
     /// Applies a theme from `list()` and keeps it after a restart until `clear()`, `setCss()`, or
     /// unloading the plugin.
     apply(id: string): void;
     /// Applies stylesheet text, such as a bundled preset. Returns whether it themes anything.
+    /// Desktop Phoenix only.
     setCss(css: string): boolean;
-    /// Reloads the active theme file applied by this plugin from disk.
+    /// Reloads the active theme file applied by this plugin from disk. Desktop Phoenix only.
     reload(): boolean;
-    /// Returns the persisted quick-CSS overlay from `themes.json`.
+    /// Returns the persisted quick-CSS overlay from `themes.json`. Desktop Phoenix only.
     quickCss(): string;
     clear(): void;
+    /// Opens the `.theme.css` themes folder. Desktop Phoenix only.
     openThemesDir(): void;
+    /// The persisted colors/fonts/icons/emoji selection. Mobile Phoenix only.
+    getState(): ThemesState;
+    /// Mobile Phoenix only. `null` clears the colors override.
+    setColors(selection: ColorsSelection | string | null): void;
+    /// Mobile Phoenix only. `null` clears the fonts override.
+    setFonts(selection: FontsSelection | string | null): void;
+    /// Mobile Phoenix only. `null` clears the icons override.
+    setIcons(selection: IconsSelection | string | null): void;
+    /// Mobile Phoenix only. `null` clears the emoji override.
+    setEmoji(selection: EmojiSelection | string | null): void;
+    /// Discord's active base theme. Mobile Phoenix only.
+    base(): ThemeBase;
+    /// Android 12+ Material You tonal palettes (`accent1`..`neutral2`), or `null` when
+    /// unavailable. Mobile Phoenix only.
+    systemPalettes(): SystemPalettes | null;
+    /// Discord's default raw color token values (`RAW_NAME -> #rrggbb` / `#rrggbbaa`).
+    /// Mobile Phoenix only.
+    tokens(): ThemeTokens;
+  }
+
+  type ThemeBase = "dark" | "darker" | "light" | "midnight";
+
+  interface ThemeColorValues {
+    semantic: Partial<Record<ThemeBase, Record<string, string>>> & Record<string, Record<string, string>>;
+    raw: Record<string, string>;
+  }
+
+  interface ColorsSelection {
+    plugin: string;
+    group: string;
+    theme: string;
+    values: ThemeColorValues;
+  }
+
+  interface FontVariant {
+    path: string;
+    weight?: number;
+    italic?: boolean;
+    axes?: Record<string, number>;
+  }
+
+  interface FontSource {
+    plugin: string;
+    group: string;
+    pack: string;
+    variants: FontVariant[];
+  }
+
+  interface FontsSelection {
+    families: Record<string, FontSource>;
+  }
+
+  interface IconsSelection {
+    plugin: string;
+    group: string;
+    pack: string;
+    icons: Record<string, string>;
+    drawables: Record<string, string>;
+  }
+
+  interface EmojiSelection {
+    plugin: string;
+    group: string;
+    pack: string;
+    images?: string;
+    font?: string;
+  }
+
+  interface ThemesState {
+    format: number;
+    colors?: ColorsSelection;
+    fonts?: FontsSelection;
+    icons?: IconsSelection;
+    emoji?: EmojiSelection;
+  }
+
+  interface SystemPalettes {
+    accent1: string[];
+    accent2: string[];
+    accent3: string[];
+    neutral1: string[];
+    neutral2: string[];
+  }
+
+  interface ThemeTokens {
+    raw: Record<string, string>;
   }
 
   /// What `plugins/<name>/manifest.ts` exports as default. `web/tools/bundle-plugins.ts` writes it

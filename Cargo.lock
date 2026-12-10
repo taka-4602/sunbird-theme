@@ -1237,6 +1237,7 @@ name = "phoenix-runtime-mobile"
 version = "0.8.0"
 dependencies = [
  "base64",
+ "crc32fast",
  "flub",
  "jni-sys",
  "libc",
@@ -1288,6 +1289,7 @@ name = "phoenix-ui-mobile"
 version = "0.8.0"
 dependencies = [
  "flub",
+ "phoenix-themes",
  "phoenix-wire",
  "serde",
  "serde_json",

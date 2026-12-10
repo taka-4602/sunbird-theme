@@ -8,6 +8,7 @@ mod bridge;
 mod debug;
 mod discord;
 #[cfg(target_os = "android")] mod discord_update;
+#[cfg(target_os = "android")] mod emoji_draw;
 #[cfg(all(any(target_os = "android", target_os = "ios"), target_arch = "aarch64"))]
 mod favorite_media;
 #[cfg(target_os = "android")] mod fetch;
@@ -26,6 +27,7 @@ mod settings;
 mod socket;
 #[cfg(target_os = "android")] mod staff;
 #[cfg(target_os = "android")] mod store;
+mod themes;
 
 pub(crate) use phoenix_runtime::highlight;
 
@@ -149,6 +151,7 @@ impl Platform for Mobile {
       messages: &Object<'js>,
    ) -> rquickjs::Result<()> {
       js::messages::patch_api(ctx, plugin, permissions, api, messages)?;
+      api.set("themes", js::themes::themes_object(ctx)?)?;
       if permissions.allows(Permission::Hooks) {
          api.set("bridge", js::bridge::bridge_object(ctx)?)?;
       }
@@ -185,6 +188,7 @@ impl Platform for Mobile {
    #[cfg(target_os = "android")]
    fn before_plugins(&self, home: &Path) {
       phoenix_runtime::update::adopt_staged(home, &home.join("plugins"));
+      themes::load_at_boot();
    }
 
    #[cfg(target_os = "ios")]
@@ -192,6 +196,7 @@ impl Platform for Mobile {
       if let Some(state) = phoenix_runtime::state() {
          bridge::ios::start(&state.image);
       }
+      themes::load_at_boot();
    }
 
    fn started(&self, _first_run: bool, _plugins: &[String]) {
@@ -208,6 +213,7 @@ impl Platform for Mobile {
       });
       #[cfg(target_os = "android")]
       phoenix_runtime::initial_plugins::start_downloads();
+      themes::start();
       settings::start();
       patches::start();
       patches::commands::add_command(patches::commands::Command {

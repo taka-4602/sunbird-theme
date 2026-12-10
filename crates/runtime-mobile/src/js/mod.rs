@@ -5,6 +5,7 @@ pub mod bridge;
 pub mod messages;
 pub mod mount;
 pub mod page;
+pub mod themes;
 pub mod ui;
 pub mod view;
 pub mod wire;

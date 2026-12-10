@@ -30,6 +30,7 @@ use crate::motion::Worklet;
 pub mod inspect;
 pub mod mirror;
 pub mod motion;
+pub mod themes;
 
 /// The prop and event name table (`lh/c2.a`, versionCode 356207). The index is
 /// the wire key.
@@ -55,6 +56,7 @@ impl Prop {
    pub const ACCESSIBILITY_CHECKED: Self = Self::named("accessibilityChecked");
    pub const ACCESSIBILITY_ID: Self = Self::named("accessibilityId");
    pub const ACCESSIBILITY_LABEL: Self = Self::named("accessibilityLabel");
+   pub const BACKGROUND: Self = Self::named("background");
    pub const CHANGE_TEXT: Self = Self::named("changeText");
    pub const COLOR: Self = Self::named("color");
    pub const FONT_FAMILY: Self = Self::named("fontFamily");
