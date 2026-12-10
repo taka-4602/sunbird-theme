@@ -13,6 +13,27 @@ A client modification and plugin platform for Discord Phoenix.
 
 </div>
 
+> **This is a fork of [sunbird-tools/sunbird](https://github.com/sunbird-tools/sunbird).**
+> It adds themes ahead of upstream, and lives only until upstream ships them.
+> Everything below this section is upstream's README and still applies.
+
+## This fork
+
+- **Themes** — Valenced-style custom themes, the feature proposed upstream in
+  [sunbird-tools/sunbird#10](https://github.com/sunbird-tools/sunbird/pull/10).
+  About 2,100 color tokens with legacy Vendetta name mapping, plus fonts,
+  emoji, and icons, managed from Sunbird's settings. See
+  [テーマの作り方.md](テーマの作り方.md) (Japanese) for authoring.
+- **Chat backgrounds** — a theme's `background.url` draws an image behind the
+  chat panel only, so the channel list keeps its own background. Remote images
+  are cached on device.
+- **Android only** — the desktop runtime was dropped when this fork last
+  merged upstream; only the mobile target (Phoenix build 356.7) is kept.
+- **Self-hosted assets** — patched installs check for loader and plugin
+  updates on [taka-4602.github.io/sunbird-theme](https://taka-4602.github.io/sunbird-theme/)
+  instead of sunbird.tools, and that site also hosts the browser APK patcher
+  and the upstream plugin catalog's mobile-compatible wasm plugins.
+
 Sunbird is a client modification for Discord Phoenix, Discord's native Rust client. If you know Vencord or BetterDiscord, it is the same idea for Phoenix: plugins, quality-of-life changes, custom UI, and themes, managed from settings inside the client. Underneath is a sandboxed TypeScript runtime with its own typed plugin API.
 
 Sunbird runs on Android, iOS, Windows, Linux, and macOS. No root or Xposed is needed, and on desktop the mod never patches Discord's files, so a Discord update does not undo it.
