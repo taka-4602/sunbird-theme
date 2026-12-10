@@ -8,6 +8,7 @@
 !.rustfmt.toml
 !.tombi.toml
 !AGENTS.md
+!テーマの作り方.md
 !Cargo.lock
 !Cargo.toml
 !CONTRIBUTING.md
