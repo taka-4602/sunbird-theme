@@ -101,3 +101,4 @@
 !web/plugins/platform-indicators/*.svg
 !web/plugins/platform-indicators/*.png
 !site/
+!site/**
