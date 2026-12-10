@@ -75,8 +75,13 @@ for (const name of readdirSync(plugins)) {
       const bytes = readFileSync(join(plugins, name));
       const manifest = wasmManifest(bytes);
       const id = name.replace(/\.wasm$/, '');
-      // An Android-only site skips plugins whose manifest pins other platforms.
-      if (manifest?.platform !== undefined && ![manifest.platform].flat().includes('mobile'))
+      // Unlisted plugins are dev demos; an Android-only site also skips plugins whose
+      // manifest pins other platforms ("mobile"/"desktop" groups or targets like "android").
+      if (
+         manifest?.unlisted ||
+         (manifest?.platform !== undefined &&
+            ![manifest.platform].flat().some((p) => p === 'mobile' || p === 'android'))
+      )
          continue;
       index.push({
          name: manifest?.name ?? id,
